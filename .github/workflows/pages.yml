@@ -1,0 +1,60 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Fetch and clean app HTML
+        run: |
+          mkdir -p _site
+          curl -fsSL "https://4mjbh9q6593ve.doubao.link/app/app_17m5sh96uxz" -o /tmp/raw.html
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          dl = Path('/tmp/raw.html').read_text(encoding='utf-8')
+          m = re.search(r'<head[^>]*>', dl)
+          mc = dl.find('<meta charset="UTF-8"', m.end())
+          assert m and mc != -1, 'unexpected page structure'
+          clean = dl[:m.start()] + '<head>\n  ' + dl[mc:]
+          clean = re.sub(r' data-inspector-id="[^"]*"', '', clean)
+          clean = re.sub(r'<script[^>]*id="ccm-html-header-ssr-bootstrap"[^>]*>.*?</script>', '', clean, flags=re.S)
+          clean = re.sub(r'<script[^>]*id="__srcmap"[^>]*>.*?</script>', '', clean, flags=re.S)
+          assert '药理刷题' in clean and 'maker-tab' in clean and len(clean) > 1000000
+          Path('_site/index.html').write_text(clean, encoding='utf-8')
+          print('clean html bytes:', len(clean))
+          PY
+          touch _site/.nojekyll
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
